@@ -1,0 +1,6 @@
+{
+  "name": "StreetBite",
+  "description": "Mobile-first Pakistani street food delivery connecting local neighborhoods with authentic chaat stalls, kebab grills, biryani handis, and chai dhabas.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

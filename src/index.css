@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-cream-50: #FFFBF5;
+  --color-cream-100: #FAF3E8;
+  --color-cream-200: #F2E5D5;
+  --color-cream-300: #E5D1B8;
+
+  --color-brown-950: #1E0F09;
+  --color-brown-900: #2A160D;
+  --color-brown-800: #3E2216;
+  --color-brown-700: #593525;
+  --color-brown-600: #7A5441;
+  --color-brown-400: #A88470;
+
+  --color-saffron-500: #F97316;
+  --color-saffron-600: #EA580C;
+  --color-saffron-700: #C2410C;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #FFFBF5;
+    color: #2A160D;
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Safe area support for Android/iOS bottom bars */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* Smooth horizontal category scroll without scrollbar clutter */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

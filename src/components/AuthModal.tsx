@@ -77,7 +77,7 @@ export function AuthModal({
       } else if (mode === 'admin' && adminStatus && !adminStatus.adminClaimed && !adminStatus.envPasscodeConfigured) {
         const res = await api.claimAdmin({
           email,
-          fullName: fullName || 'StreetBite Admin',
+          fullName: fullName || 'GALI KA ZAIQA Owner',
           password,
         });
         onAuthenticated(res.token, res.user);
@@ -123,14 +123,14 @@ export function AuthModal({
     >
       <div className="w-full sm:max-w-md max-h-[92vh] overflow-y-auto bg-[#FFFBF5] text-[#2A160D] rounded-t-3xl sm:rounded-2xl border border-[#E5D1B8] shadow-2xl">
         <div className="sticky top-0 z-10 flex items-center justify-between px-5 py-4 bg-[#FFFBF5]/95 backdrop-blur-md border-b border-[#E5D1B8]">
-          <h2 id="auth-modal-title" className="text-lg font-bold tracking-tight">
+          <h2 id="auth-modal-title" className="text-lg font-extrabold tracking-tight">
             {mode === 'signup'
-              ? 'Create StreetBite Account'
+              ? 'Join GALI KA ZAIQA'
               : mode === 'admin'
               ? isFirstRunAdminClaim
-                ? 'Claim Admin Access'
-                : 'Admin Sign In'
-              : 'Sign In to StreetBite'}
+                ? 'Claim Owner Access'
+                : 'Owner / Admin Sign In'
+              : 'Sign In to GALI KA ZAIQA'}
           </h2>
           <button
             type="button"
@@ -264,7 +264,7 @@ export function AuthModal({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder={
-                  mode === 'admin' ? 'admin@streetbite.pk' : 'you@example.com'
+                  mode === 'admin' ? 'owner@galikazaiqa.pk' : 'you@example.com'
                 }
                 className="w-full min-h-[44px] px-3.5 rounded-xl bg-white border border-[#E5D1B8] text-sm focus:outline-none focus:border-[#EA580C]"
               />

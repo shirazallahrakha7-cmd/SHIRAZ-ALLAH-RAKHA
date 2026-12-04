@@ -3,6 +3,7 @@ import type {
   Complaint,
   ComplaintStatus,
   FulfillmentType,
+  GalleryScene,
   LocationArea,
   MenuItem,
   Order,
@@ -45,6 +46,8 @@ export interface RiderDeliveriesData {
 export interface AdminOverviewData {
   users: PublicUser[];
   stalls: Stall[];
+  menuItems: MenuItem[];
+  galleryScenes: GalleryScene[];
   orders: Order[];
   riders: PublicUser[];
   complaints: Complaint[];
@@ -153,7 +156,9 @@ export const api = {
     }
     if (params.nearbyOnly) qs.set('nearbyOnly', 'true');
     const query = qs.toString();
-    return request<{ stalls: StallWithMenu[] }>(`/api/stalls${query ? `?${query}` : ''}`);
+    return request<{ stalls: StallWithMenu[]; galleryScenes: GalleryScene[] }>(
+      `/api/stalls${query ? `?${query}` : ''}`
+    );
   },
 
   getStallDetail: (stallId: string) =>
@@ -370,6 +375,117 @@ export const api = {
     request<{ complaint: Complaint }>(
       `/api/admin/complaints/${encodeURIComponent(complaintId)}`,
       { method: 'PATCH', body: JSON.stringify(payload) },
+      token
+    ),
+
+  // Owner-Only Catalog, Photos, Prices & Custom Locations
+  adminUploadImage: (token: string, dataUrl: string) =>
+    request<{ imageUrl: string }>(
+      '/api/admin/upload-image',
+      { method: 'POST', body: JSON.stringify({ dataUrl }) },
+      token
+    ),
+
+  adminCreateStall: (
+    token: string,
+    payload: {
+      name: string;
+      description?: string;
+      city: string;
+      area: string;
+      address: string;
+      category: string;
+      prepTimeMins: number;
+      deliveryFeePkr: number;
+      selfPickupEnabled: boolean;
+      coverImage?: string;
+      galleryImages?: string[];
+    }
+  ) =>
+    request<{ stall: Stall }>(
+      '/api/admin/stalls',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    ),
+
+  adminUpdateStall: (token: string, stallId: string, payload: Partial<Stall>) =>
+    request<{ stall: Stall }>(
+      `/api/admin/stalls/${encodeURIComponent(stallId)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      token
+    ),
+
+  adminDeleteStall: (token: string, stallId: string) =>
+    request<{ deleted: boolean }>(
+      `/api/admin/stalls/${encodeURIComponent(stallId)}`,
+      { method: 'DELETE' },
+      token
+    ),
+
+  adminAddMenuItem: (
+    token: string,
+    payload: {
+      stallId: string;
+      name: string;
+      description?: string;
+      category: string;
+      pricePkr: number;
+      spiceLevel: string;
+      isAvailable: boolean;
+      imageUrl?: string;
+      whereToFind?: string;
+    }
+  ) =>
+    request<{ menuItem: MenuItem }>(
+      '/api/admin/menu',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    ),
+
+  adminUpdateMenuItem: (
+    token: string,
+    itemId: string,
+    payload: Partial<
+      Pick<
+        MenuItem,
+        'name' | 'description' | 'category' | 'pricePkr' | 'isAvailable' | 'spiceLevel' | 'imageUrl' | 'whereToFind'
+      >
+    >
+  ) =>
+    request<{ menuItem: MenuItem }>(
+      `/api/admin/menu/${encodeURIComponent(itemId)}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      token
+    ),
+
+  adminDeleteMenuItem: (token: string, itemId: string) =>
+    request<{ deleted: boolean }>(
+      `/api/admin/menu/${encodeURIComponent(itemId)}`,
+      { method: 'DELETE' },
+      token
+    ),
+
+  adminAddGalleryScene: (
+    token: string,
+    payload: {
+      imageUrl: string;
+      title: string;
+      locationText: string;
+      stallId: string;
+      city?: string;
+      area?: string;
+    }
+  ) =>
+    request<{ scene: GalleryScene }>(
+      '/api/admin/gallery',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    ),
+
+  adminDeleteGalleryScene: (token: string, sceneId: string) =>
+    request<{ deleted: boolean }>(
+      `/api/admin/gallery/${encodeURIComponent(sceneId)}`,
+      { method: 'DELETE' },
       token
     ),
 };

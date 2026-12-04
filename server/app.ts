@@ -1,9 +1,12 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import type {
   ApprovalStatus,
   ComplaintStatus,
   FulfillmentType,
+  GalleryScene,
   Order,
   OrderStatus,
   UserRole,
@@ -41,9 +44,37 @@ function slugify(input: string): string {
   );
 }
 
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+const MIME_TO_EXT: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+};
+
+function sanitizeImageUrl(raw: unknown): string {
+  const val = String(raw ?? '').trim();
+  if (!val) return '';
+  if (
+    val.startsWith('/uploads/') ||
+    val.startsWith('/assets/') ||
+    val.startsWith('/src/assets/') ||
+    val.startsWith('https://') ||
+    val.startsWith('http://')
+  ) {
+    return val;
+  }
+  return '';
+}
+
 export function createApiApp(store: StreetBiteStore) {
   const app = express();
-  app.use(express.json({ limit: '1mb' }));
+  const uploadsDir = path.resolve(process.cwd(), 'public', 'uploads');
+  if (!fs.existsSync(uploadsDir)) {
+    fs.mkdirSync(uploadsDir, { recursive: true });
+  }
+  app.use('/uploads', express.static(uploadsDir));
+  app.use(express.json({ limit: '6mb' }));
 
   const requireAuth = (req: AuthedRequest, res: Response, next: NextFunction) => {
     const header = req.headers.authorization;
@@ -124,7 +155,7 @@ export function createApiApp(store: StreetBiteStore) {
     }
 
     const email = String(req.body?.email ?? '').trim().toLowerCase();
-    const fullName = String(req.body?.fullName ?? 'StreetBite Admin').trim();
+    const fullName = String(req.body?.fullName ?? 'GALI KA ZAIQA Owner').trim();
     const password = String(req.body?.password ?? '');
 
     if (!email || !email.includes('@')) {
@@ -144,7 +175,7 @@ export function createApiApp(store: StreetBiteStore) {
       const user: StoredUser = {
         id: `user-${crypto.randomUUID()}`,
         email,
-        fullName: fullName || 'StreetBite Admin',
+        fullName: fullName || 'GALI KA ZAIQA Owner',
         phone: '+92 300 0000000',
         role: 'admin',
         city: 'Karachi',
@@ -243,7 +274,7 @@ export function createApiApp(store: StreetBiteStore) {
           const created: StoredUser = {
             id: `user-admin-env`,
             email,
-            fullName: 'StreetBite Admin',
+            fullName: 'GALI KA ZAIQA Owner',
             phone: '+92 300 0000000',
             role: 'admin',
             city: 'Karachi',
@@ -365,12 +396,14 @@ export function createApiApp(store: StreetBiteStore) {
             s.description.toLowerCase().includes(q) ||
             s.area.toLowerCase().includes(q) ||
             s.city.toLowerCase().includes(q) ||
+            s.address.toLowerCase().includes(q) ||
             s.category.toLowerCase().includes(q);
           const matchesFood = s.menuItems.some(
             (m) =>
               m.name.toLowerCase().includes(q) ||
               m.description.toLowerCase().includes(q) ||
-              m.category.toLowerCase().includes(q)
+              m.category.toLowerCase().includes(q) ||
+              (m.whereToFind ? m.whereToFind.toLowerCase().includes(q) : false)
           );
           if (!matchesStall && !matchesFood) return false;
         }
@@ -389,7 +422,7 @@ export function createApiApp(store: StreetBiteStore) {
       return a.prepTimeMins - b.prepTimeMins;
     });
 
-    res.json({ stalls: approvedStalls });
+    res.json({ stalls: approvedStalls, galleryScenes: state.galleryScenes ?? [] });
   });
 
   app.get('/api/stalls/:id', (req, res) => {
@@ -1170,6 +1203,8 @@ export function createApiApp(store: StreetBiteStore) {
     res.json({
       users,
       stalls,
+      menuItems: state.menuItems,
+      galleryScenes: state.galleryScenes ?? [],
       orders,
       riders,
       complaints,
@@ -1183,6 +1218,360 @@ export function createApiApp(store: StreetBiteStore) {
         totalCommissionPkr,
       },
     });
+  });
+
+  // Owner-Only Photo Upload (Admin Only)
+  app.post('/api/admin/upload-image', requireAuth, requireRole('admin'), (req, res) => {
+    const dataUrl = String(req.body?.dataUrl ?? '').trim();
+    const match = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/i.exec(dataUrl);
+    if (!match) {
+      res.status(400).json({ error: 'Upload a valid JPG, PNG, or WEBP image.' });
+      return;
+    }
+
+    const mime = match[1].toLowerCase();
+    const ext = MIME_TO_EXT[mime];
+    if (!ext) {
+      res.status(400).json({ error: 'Unsupported image format.' });
+      return;
+    }
+
+    const buffer = Buffer.from(match[2], 'base64');
+    if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
+      res.status(400).json({ error: 'Image must be smaller than 4 MB.' });
+      return;
+    }
+
+    const filename = `${crypto.randomUUID()}${ext}`;
+    const targetPath = path.resolve(uploadsDir, filename);
+    if (!targetPath.startsWith(uploadsDir + path.sep)) {
+      res.status(400).json({ error: 'Invalid upload destination.' });
+      return;
+    }
+
+    fs.writeFileSync(targetPath, buffer);
+    res.status(201).json({ imageUrl: `/uploads/${filename}` });
+  });
+
+  // Owner-Only Create Stall with Custom Location & Photo
+  app.post('/api/admin/stalls', requireAuth, requireRole('admin'), (req: AuthedRequest, res) => {
+    const name = String(req.body?.name ?? '').trim();
+    const description = String(req.body?.description ?? '').trim();
+    const city = String(req.body?.city ?? '').trim() || 'Karachi';
+    const area = String(req.body?.area ?? '').trim() || 'Burns Road';
+    const address = String(req.body?.address ?? '').trim();
+    const category = String(req.body?.category ?? 'Bun Kebab & Rolls').trim();
+    const prepTimeMins = Number(req.body?.prepTimeMins ?? 18);
+    const deliveryFeePkr = Number(req.body?.deliveryFeePkr ?? 100);
+    const selfPickupEnabled = req.body?.selfPickupEnabled !== false;
+    const coverImage = sanitizeImageUrl(req.body?.coverImage);
+    const rawGallery = Array.isArray(req.body?.galleryImages) ? req.body.galleryImages : [];
+    const galleryImages = rawGallery.map(sanitizeImageUrl).filter(Boolean);
+
+    if (name.length < 2 || address.length < 3) {
+      res.status(400).json({ error: 'Stall name and custom location/address are required.' });
+      return;
+    }
+
+    const loc =
+      PAKISTAN_LOCATIONS.find(
+        (l) =>
+          l.city.toLowerCase() === city.toLowerCase() &&
+          l.area.toLowerCase() === area.toLowerCase()
+      ) ??
+      PAKISTAN_LOCATIONS.find((l) => l.city.toLowerCase() === city.toLowerCase()) ??
+      PAKISTAN_LOCATIONS[0];
+
+    const finalCover =
+      coverImage || galleryImages[0] || '/src/assets/images/hero_pakistani_street_food_1796220866899.jpg';
+
+    const created = store.mutate((draft) => {
+      const stall = {
+        id: `stall-${crypto.randomUUID()}`,
+        vendorId: req.currentUser!.id,
+        name,
+        slug: slugify(name),
+        description: description || `${name} — ${address}, ${area}, ${city}`,
+        city,
+        area,
+        address,
+        latitude: loc.lat,
+        longitude: loc.lng,
+        category,
+        prepTimeMins: Number.isFinite(prepTimeMins) && prepTimeMins > 0 ? Math.round(prepTimeMins) : 18,
+        deliveryFeePkr:
+          Number.isFinite(deliveryFeePkr) && deliveryFeePkr >= 0 ? Math.round(deliveryFeePkr) : 100,
+        selfPickupEnabled,
+        codEnabled: true,
+        approvalStatus: 'approved' as ApprovalStatus,
+        isOpen: true,
+        isDemo: false,
+        coverImage: finalCover,
+        galleryImages: galleryImages.length > 0 ? galleryImages : finalCover ? [finalCover] : [],
+        createdAt: new Date().toISOString(),
+      };
+      draft.stalls.unshift(stall);
+      return stall;
+    });
+
+    res.status(201).json({ stall: store.enrichStall(created) });
+  });
+
+  // Owner-Only Update Stall Location, Photos, Fees & Status
+  app.patch('/api/admin/stalls/:stallId', requireAuth, requireRole('admin'), (req, res) => {
+    const updated = store.mutate((draft) => {
+      const stall = draft.stalls.find((s) => s.id === req.params.stallId);
+      if (!stall) return null;
+
+      if (typeof req.body?.name === 'string' && req.body.name.trim().length >= 2) {
+        stall.name = req.body.name.trim();
+      }
+      if (typeof req.body?.description === 'string' && req.body.description.trim()) {
+        stall.description = req.body.description.trim();
+      }
+      if (typeof req.body?.city === 'string' && req.body.city.trim()) {
+        stall.city = req.body.city.trim();
+      }
+      if (typeof req.body?.area === 'string' && req.body.area.trim()) {
+        stall.area = req.body.area.trim();
+      }
+      if (typeof req.body?.address === 'string' && req.body.address.trim()) {
+        stall.address = req.body.address.trim();
+      }
+      if (typeof req.body?.category === 'string' && req.body.category.trim()) {
+        stall.category = req.body.category.trim();
+      }
+      if (typeof req.body?.prepTimeMins === 'number' && req.body.prepTimeMins > 0) {
+        stall.prepTimeMins = Math.round(req.body.prepTimeMins);
+      }
+      if (typeof req.body?.deliveryFeePkr === 'number' && req.body.deliveryFeePkr >= 0) {
+        stall.deliveryFeePkr = Math.round(req.body.deliveryFeePkr);
+      }
+      if (typeof req.body?.selfPickupEnabled === 'boolean') {
+        stall.selfPickupEnabled = req.body.selfPickupEnabled;
+      }
+      if (typeof req.body?.isOpen === 'boolean') {
+        stall.isOpen = req.body.isOpen;
+      }
+      if (typeof req.body?.coverImage === 'string') {
+        stall.coverImage = sanitizeImageUrl(req.body.coverImage);
+      }
+      if (Array.isArray(req.body?.galleryImages)) {
+        stall.galleryImages = req.body.galleryImages.map(sanitizeImageUrl).filter(Boolean);
+      }
+      return stall;
+    });
+
+    if (!updated) {
+      res.status(404).json({ error: 'Stall not found.' });
+      return;
+    }
+    res.json({ stall: store.enrichStall(updated) });
+  });
+
+  // Owner-Only Delete Stall
+  app.delete('/api/admin/stalls/:stallId', requireAuth, requireRole('admin'), (req, res) => {
+    const deleted = store.mutate((draft) => {
+      const idx = draft.stalls.findIndex((s) => s.id === req.params.stallId);
+      if (idx < 0) return false;
+      const [removed] = draft.stalls.splice(idx, 1);
+      if (!Array.isArray(draft.deletedDemoIds)) draft.deletedDemoIds = [];
+      if (removed.isDemo && !draft.deletedDemoIds.includes(removed.id)) {
+        draft.deletedDemoIds.push(removed.id);
+      }
+
+      const removedItems = draft.menuItems.filter((m) => m.stallId === removed.id);
+      for (const item of removedItems) {
+        if (item.isDemo && !draft.deletedDemoIds.includes(item.id)) {
+          draft.deletedDemoIds.push(item.id);
+        }
+      }
+      draft.menuItems = draft.menuItems.filter((m) => m.stallId !== removed.id);
+
+      if (Array.isArray(draft.galleryScenes)) {
+        draft.galleryScenes = draft.galleryScenes.filter((g) => g.stallId !== removed.id);
+      }
+      return true;
+    });
+
+    if (!deleted) {
+      res.status(404).json({ error: 'Stall not found.' });
+      return;
+    }
+    res.json({ deleted: true });
+  });
+
+  // Owner-Only Add Menu Item (with Price, Photo, and Custom whereToFind Location)
+  app.post('/api/admin/menu', requireAuth, requireRole('admin'), (req, res) => {
+    const stallId = String(req.body?.stallId ?? '').trim();
+    const name = String(req.body?.name ?? '').trim();
+    const description = String(req.body?.description ?? '').trim();
+    const category = String(req.body?.category ?? 'Bun Kebab & Rolls').trim();
+    const pricePkr = Number(req.body?.pricePkr ?? 0);
+    const spiceLevel = String(req.body?.spiceLevel ?? 'Medium');
+    const isAvailable = req.body?.isAvailable !== false;
+    const imageUrl = sanitizeImageUrl(req.body?.imageUrl);
+    const whereToFind = String(req.body?.whereToFind ?? '').trim();
+
+    if (!stallId || name.length < 2 || !Number.isFinite(pricePkr) || pricePkr <= 0) {
+      res.status(400).json({ error: 'Stall, dish name, and valid PKR price are required.' });
+      return;
+    }
+
+    const created = store.mutate((draft) => {
+      const stall = draft.stalls.find((s) => s.id === stallId);
+      if (!stall) return null;
+
+      const item = {
+        id: `item-${crypto.randomUUID()}`,
+        stallId: stall.id,
+        name,
+        description: description || `Freshly prepared ${name} from ${stall.name}.`,
+        category,
+        pricePkr: Math.round(pricePkr),
+        isAvailable,
+        spiceLevel: (VALID_SPICE_LEVELS.has(spiceLevel) ? spiceLevel : 'Medium') as
+          | 'Mild'
+          | 'Medium'
+          | 'Spicy'
+          | 'Extra Spicy',
+        imageUrl: imageUrl || stall.coverImage,
+        ...(whereToFind ? { whereToFind } : {}),
+        isDemo: false,
+        createdAt: new Date().toISOString(),
+      };
+      draft.menuItems.unshift(item);
+      return item;
+    });
+
+    if (!created) {
+      res.status(404).json({ error: 'Selected stall not found.' });
+      return;
+    }
+    res.status(201).json({ menuItem: created });
+  });
+
+  // Owner-Only Update Menu Item (Price, Photo, Availability, Custom whereToFind)
+  app.patch('/api/admin/menu/:itemId', requireAuth, requireRole('admin'), (req, res) => {
+    const updated = store.mutate((draft) => {
+      const item = draft.menuItems.find((m) => m.id === req.params.itemId);
+      if (!item) return null;
+
+      if (typeof req.body?.name === 'string' && req.body.name.trim().length >= 2) {
+        item.name = req.body.name.trim();
+      }
+      if (typeof req.body?.description === 'string') {
+        item.description = req.body.description.trim();
+      }
+      if (typeof req.body?.category === 'string' && req.body.category.trim()) {
+        item.category = req.body.category.trim();
+      }
+      if (typeof req.body?.pricePkr === 'number' && Number.isFinite(req.body.pricePkr) && req.body.pricePkr > 0) {
+        item.pricePkr = Math.round(req.body.pricePkr);
+      }
+      if (typeof req.body?.isAvailable === 'boolean') {
+        item.isAvailable = req.body.isAvailable;
+      }
+      if (typeof req.body?.spiceLevel === 'string' && VALID_SPICE_LEVELS.has(req.body.spiceLevel)) {
+        item.spiceLevel = req.body.spiceLevel as typeof item.spiceLevel;
+      }
+      if (typeof req.body?.imageUrl === 'string') {
+        item.imageUrl = sanitizeImageUrl(req.body.imageUrl);
+      }
+      if (typeof req.body?.whereToFind === 'string') {
+        const trimmedLoc = req.body.whereToFind.trim();
+        if (trimmedLoc) {
+          item.whereToFind = trimmedLoc;
+        } else {
+          delete item.whereToFind;
+        }
+      }
+      return item;
+    });
+
+    if (!updated) {
+      res.status(404).json({ error: 'Menu item not found.' });
+      return;
+    }
+    res.json({ menuItem: updated });
+  });
+
+  // Owner-Only Delete Menu Item
+  app.delete('/api/admin/menu/:itemId', requireAuth, requireRole('admin'), (req, res) => {
+    const deleted = store.mutate((draft) => {
+      const idx = draft.menuItems.findIndex((m) => m.id === req.params.itemId);
+      if (idx < 0) return false;
+      const [removed] = draft.menuItems.splice(idx, 1);
+      if (!Array.isArray(draft.deletedDemoIds)) draft.deletedDemoIds = [];
+      if (removed.isDemo && !draft.deletedDemoIds.includes(removed.id)) {
+        draft.deletedDemoIds.push(removed.id);
+      }
+      return true;
+    });
+
+    if (!deleted) {
+      res.status(404).json({ error: 'Menu item not found.' });
+      return;
+    }
+    res.json({ deleted: true });
+  });
+
+  // Owner-Only Food Street Gallery Scene Add & Delete
+  app.post('/api/admin/gallery', requireAuth, requireRole('admin'), (req, res) => {
+    const imageUrl = sanitizeImageUrl(req.body?.imageUrl);
+    const title = String(req.body?.title ?? '').trim();
+    const locationText = String(req.body?.locationText ?? '').trim();
+    const stallId = String(req.body?.stallId ?? '').trim();
+    const customCity = String(req.body?.city ?? '').trim();
+    const customArea = String(req.body?.area ?? '').trim();
+
+    if (!imageUrl || title.length < 2 || locationText.length < 2 || !stallId) {
+      res.status(400).json({ error: 'Photo, title, custom location text, and linked stall are required.' });
+      return;
+    }
+
+    const scene = store.mutate((draft) => {
+      const stall = draft.stalls.find((s) => s.id === stallId);
+      if (!stall) return null;
+      if (!Array.isArray(draft.galleryScenes)) draft.galleryScenes = [];
+      const created: GalleryScene = {
+        id: `scene-${crypto.randomUUID()}`,
+        imageUrl,
+        title,
+        locationText,
+        stallId: stall.id,
+        city: customCity || stall.city,
+        area: customArea || stall.area,
+      };
+      draft.galleryScenes.unshift(created);
+      return created;
+    });
+
+    if (!scene) {
+      res.status(404).json({ error: 'Linked stall not found.' });
+      return;
+    }
+    res.status(201).json({ scene });
+  });
+
+  app.delete('/api/admin/gallery/:sceneId', requireAuth, requireRole('admin'), (req, res) => {
+    const deleted = store.mutate((draft) => {
+      if (!Array.isArray(draft.galleryScenes)) return false;
+      const idx = draft.galleryScenes.findIndex((g) => g.id === req.params.sceneId);
+      if (idx < 0) return false;
+      const [removed] = draft.galleryScenes.splice(idx, 1);
+      if (!Array.isArray(draft.deletedDemoIds)) draft.deletedDemoIds = [];
+      if (!draft.deletedDemoIds.includes(removed.id)) {
+        draft.deletedDemoIds.push(removed.id);
+      }
+      return true;
+    });
+
+    if (!deleted) {
+      res.status(404).json({ error: 'Gallery photo not found.' });
+      return;
+    }
+    res.json({ deleted: true });
   });
 
   app.patch(

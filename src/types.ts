@@ -51,6 +51,7 @@ export interface Stall {
   isOpen: boolean;
   isDemo: boolean;
   coverImage: string;
+  galleryImages?: string[];
   createdAt: string;
   // Computed strictly from real submitted reviews (0 = no fake ratings)
   averageRating: number | null;
@@ -67,8 +68,19 @@ export interface MenuItem {
   isAvailable: boolean;
   spiceLevel: 'Mild' | 'Medium' | 'Spicy' | 'Extra Spicy';
   imageUrl: string;
+  whereToFind?: string;
   isDemo: boolean;
   createdAt: string;
+}
+
+export interface GalleryScene {
+  id: string;
+  imageUrl: string;
+  title: string;
+  locationText: string;
+  stallId: string;
+  city?: string;
+  area?: string;
 }
 
 export interface OrderItem {

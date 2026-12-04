@@ -41,7 +41,7 @@ export function ApiDocsModal({
           <div className="p-4 rounded-xl bg-[#FAF3E8] border border-[#E5D1B8]">
             <p className="font-semibold text-[#2A160D] mb-1">Built-in MVP Mode Active</p>
             <p>
-              StreetBite works immediately without external keys using its Express API and local
+              GALI KA ZAIQA works immediately without external keys using its Express API and local
               persistent store. A complete production PostgreSQL schema with Row Level Security
               (RLS) and a single-vendor-per-order trigger is ready in{' '}
               <code className="font-mono text-xs bg-[#FFFBF5] px-1.5 py-0.5 rounded border border-[#E5D1B8]">
@@ -95,7 +95,7 @@ export function ApiDocsModal({
               </span>
             </div>
             <p>
-              Without a key, StreetBite uses browser geolocation (<code className="font-mono text-xs">navigator.geolocation</code>)
+              Without a key, GALI KA ZAIQA uses browser geolocation (<code className="font-mono text-xs">navigator.geolocation</code>)
               and Pakistani neighborhood coordinates for nearby stall distances. Add{' '}
               <code className="font-mono text-xs bg-[#FAF3E8] px-1 py-0.5 rounded">
                 VITE_GOOGLE_MAPS_API_KEY

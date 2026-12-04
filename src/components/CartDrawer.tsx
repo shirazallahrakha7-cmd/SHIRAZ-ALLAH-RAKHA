@@ -260,7 +260,7 @@ export function CartDrawer({
                         required
                         value={deliveryArea}
                         onChange={(e) => setDeliveryArea(e.target.value)}
-                        placeholder="e.g. Burns Road, Block 4 Clifton"
+                        placeholder="e.g. Soldier Bazar, Burns Road, Hussainabad, Dhoraji"
                         className="w-full min-h-[44px] px-3.5 rounded-xl bg-white border border-[#E5D1B8] text-sm focus:outline-none focus:border-[#EA580C]"
                       />
                     </div>

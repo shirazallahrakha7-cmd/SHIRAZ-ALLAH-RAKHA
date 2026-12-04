@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Heart, MapPin, Minus, Plus, Star, Utensils, X } from 'lucide-react';
+import { Heart, MapPin, Minus, Plus, Star, X } from 'lucide-react';
 import { api } from '../lib/api';
 import type { CartItem, MenuItem, Review, Stall } from '../types';
+import { FoodFrameImage } from './FoodFrameImage';
 
 interface StallDetailModalProps {
   stallId: string | null;
@@ -25,20 +26,22 @@ export function StallDetailModal({
   const [stall, setStall] = useState<Stall | null>(null);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
+  const [activePhoto, setActivePhoto] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!stallId) return;
     setLoading(true);
     setError('');
+    setActivePhoto(null);
     api
       .getStallDetail(stallId)
       .then((res) => {
         setStall(res.stall);
         setMenuItems(res.menuItems);
         setReviews(res.reviews);
+        setActivePhoto(res.stall.coverImage);
       })
       .catch((err) => {
         setError(err instanceof Error ? err.message : 'Unable to load stall.');
@@ -50,6 +53,17 @@ export function StallDetailModal({
 
   const getItemQty = (menuItemId: string) =>
     cart.find((c) => c.menuItem.id === menuItemId)?.quantity ?? 0;
+
+  const gallery = Array.from(
+    new Set(
+      stall && stall.galleryImages && stall.galleryImages.length > 0
+        ? stall.galleryImages
+        : stall?.coverImage
+        ? [stall.coverImage]
+        : []
+    )
+  );
+  const currentHeroPhoto = activePhoto || stall?.coverImage || '';
 
   return (
     <div
@@ -103,30 +117,49 @@ export function StallDetailModal({
 
         {stall && !loading && (
           <div>
-            {/* Cover Banner */}
-            <div className="relative h-52 sm:h-64 bg-[#2A160D] overflow-hidden">
-              {!failedImages[stall.id] && stall.coverImage ? (
-                <img
-                  src={stall.coverImage}
-                  alt={stall.name}
-                  referrerPolicy="no-referrer"
-                  onError={() => setFailedImages((p) => ({ ...p, [stall.id]: true }))}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="w-full h-full bg-gradient-to-br from-[#3E2216] to-[#1E0F09] flex items-center justify-center text-[#FAF3E8]/60">
-                  <Utensils className="w-10 h-10" />
-                </div>
-              )}
-              <div className="absolute inset-0 bg-gradient-to-t from-[#1E0F09]/90 via-[#1E0F09]/35 to-transparent" />
-              <div className="absolute bottom-4 left-5 right-5 text-[#FFFBF5]">
-                <p className="text-xs text-[#F2E5D5] mb-1">
+            {/* Cover Banner (100% full-frame without half-cut crops) */}
+            <div className="relative h-64 sm:h-80 bg-[#180B05] overflow-hidden">
+              <FoodFrameImage
+                src={currentHeroPhoto}
+                alt={stall.name}
+                containerRatio="card"
+                fallbackLabel={stall.name}
+              />
+              <div className="pointer-events-none absolute inset-0 z-[2] bg-gradient-to-t from-[#180B05]/92 via-[#180B05]/30 to-transparent" />
+              <div className="pointer-events-none absolute bottom-4 left-5 right-5 z-[3] text-[#FFFBF5]">
+                <p className="text-xs text-[#F5E0C2] mb-1">
                   {stall.isDemo ? 'Demo Stall · ' : ''}
-                  {stall.category} · {stall.city}, {stall.area}
+                  {stall.category} · {stall.area}, {stall.city}
                 </p>
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">{stall.name}</h2>
+                <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight">
+                  {stall.name}
+                </h2>
               </div>
             </div>
+
+            {gallery.length > 1 && (
+              <div className="px-5 pt-4 flex gap-2.5 overflow-x-auto no-scrollbar">
+                {gallery.map((photoUrl, idx) => (
+                  <button
+                    key={photoUrl}
+                    type="button"
+                    onClick={() => setActivePhoto(photoUrl)}
+                    className={`relative w-20 h-14 rounded-xl overflow-hidden shrink-0 border-2 transition-all ${
+                      currentHeroPhoto === photoUrl
+                        ? 'border-[#EA580C] scale-[1.02]'
+                        : 'border-[#E5D1B8] opacity-75 hover:opacity-100'
+                    }`}
+                    aria-label={`View stall photo ${idx + 1}`}
+                  >
+                    <FoodFrameImage
+                      src={photoUrl}
+                      alt={`${stall.name} view ${idx + 1}`}
+                      containerRatio="card"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
 
             <div className="p-5 sm:p-6 space-y-6">
               {/* Stall Summary Metadata (Unboxed, clean separators) */}
@@ -186,22 +219,13 @@ export function StallDetailModal({
                           key={item.id}
                           className="p-4 flex items-center gap-3.5 sm:gap-4"
                         >
-                          <div className="w-20 h-20 rounded-xl overflow-hidden bg-[#FAF3E8] shrink-0">
-                            {!failedImages[item.id] && item.imageUrl ? (
-                              <img
-                                src={item.imageUrl}
-                                alt={item.name}
-                                referrerPolicy="no-referrer"
-                                onError={() =>
-                                  setFailedImages((p) => ({ ...p, [item.id]: true }))
-                                }
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <div className="w-full h-full flex items-center justify-center text-[#7A5441]">
-                                <Utensils className="w-5 h-5" />
-                              </div>
-                            )}
+                          <div className="w-24 h-24 rounded-xl overflow-hidden bg-[#180B05] shrink-0 border border-[#E8D4B8]">
+                            <FoodFrameImage
+                              src={item.imageUrl}
+                              alt={item.name}
+                              containerRatio="square"
+                              fallbackLabel={item.name}
+                            />
                           </div>
 
                           <div className="flex-1 min-w-0">
@@ -214,9 +238,15 @@ export function StallDetailModal({
                             <h4 className="font-semibold text-[#2A160D] text-sm sm:text-base leading-snug">
                               {item.name}
                             </h4>
-                            <p className="text-xs text-[#4A2C1D] line-clamp-2 mt-0.5">
+                            <p className="text-xs text-[#4A2515] line-clamp-2 mt-0.5">
                               {item.description}
                             </p>
+                            {item.whereToFind && (
+                              <p className="text-[11px] font-medium text-[#7A4B2E] inline-flex items-center gap-1 mt-1">
+                                <MapPin className="w-3 h-3 text-[#EA580C] shrink-0" />
+                                <span>{item.whereToFind}</span>
+                              </p>
+                            )}
                             <p className="text-sm font-bold text-[#EA580C] tabular-nums mt-1.5">
                               PKR {item.pricePkr}
                             </p>

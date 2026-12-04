@@ -46,15 +46,63 @@ async function apiJson(
   return { status: res.status, data };
 }
 
-test('Demo seed contains zero fake live orders and zero fake ratings', async () => {
+test('Demo seed and locations strictly cover Karachi Soldier Bazar, Burns Road, Hussainabad, and Dhoraji with zero duplicate photos', async () => {
+  const locRes = await apiJson('/api/locations');
+  assert.equal(locRes.status, 200);
+  assert.deepEqual(
+    locRes.data.locations.map((l: { city: string; area: string }) => `${l.city}:${l.area}`),
+    [
+      'Karachi:Soldier Bazar',
+      'Karachi:Burns Road',
+      'Karachi:Hussainabad',
+      'Karachi:Dhoraji',
+    ]
+  );
+
   const { status, data } = await apiJson('/api/stalls');
   assert.equal(status, 200);
-  assert.ok(data.stalls.length >= 5);
+  assert.equal(data.stalls.length, 4);
+
+  const expectedAreas = new Set([
+    'Soldier Bazar',
+    'Burns Road',
+    'Hussainabad',
+    'Dhoraji',
+  ]);
+
+  const seenImages = new Set<string>([
+    '/src/assets/images/hero_gali_ka_zaiqa_backdrop_1796311660482.jpg',
+  ]);
+
   for (const stall of data.stalls) {
     assert.equal(stall.isDemo, true);
+    assert.equal(stall.city, 'Karachi');
     assert.equal(stall.averageRating, null);
     assert.equal(stall.reviewCount, 0);
+    assert.ok(expectedAreas.has(stall.area), `Unexpected area: ${stall.area}`);
+    expectedAreas.delete(stall.area);
+
+    assert.ok(stall.coverImage, `Missing coverImage for ${stall.name}`);
+    assert.equal(
+      seenImages.has(stall.coverImage),
+      false,
+      `Duplicate coverImage detected: ${stall.coverImage}`
+    );
+    seenImages.add(stall.coverImage);
+
+    assert.ok(stall.menuItems.length >= 2, `Expected menuItems for ${stall.area}`);
+    for (const item of stall.menuItems) {
+      assert.ok(item.imageUrl, `Missing imageUrl for ${item.name}`);
+      assert.equal(
+        seenImages.has(item.imageUrl),
+        false,
+        `Duplicate menu imageUrl detected: ${item.imageUrl}`
+      );
+      seenImages.add(item.imageUrl);
+    }
   }
+  assert.equal(expectedAreas.size, 0);
+  assert.equal(seenImages.size, 26);
 });
 
 test('End-to-end Customer, Vendor, Rider, and Protected Admin flows', async () => {
@@ -94,8 +142,8 @@ test('End-to-end Customer, Vendor, Rider, and Protected Admin flows', async () =
   assert.equal(favRes.data.favourited, true);
 
   // 2. Enforce ONE VENDOR PER ORDER
-  const burnsRoadRes = await apiJson('/api/stalls?q=Bun+Kebab');
-  const bunKebabStall = burnsRoadRes.data.stalls[0];
+  const hussainabadRes = await apiJson('/api/stalls?q=Khaosa');
+  const khaosaStall = hussainabadRes.data.stalls[0];
   const mixedOrder = await apiJson(
     '/api/orders',
     {
@@ -103,12 +151,12 @@ test('End-to-end Customer, Vendor, Rider, and Protected Admin flows', async () =
       body: JSON.stringify({
         stallId: biryaniStall.id,
         fulfillmentType: 'delivery',
-        deliveryAddress: 'Flat 4, Saddar Street',
-        deliveryArea: 'Saddar',
+        deliveryAddress: 'Flat 4, Soldier Bazar No. 2',
+        deliveryArea: 'Soldier Bazar',
         customerPhone: '+92 300 9988776',
         items: [
           { menuItemId: biryaniStall.menuItems[0].id, quantity: 1 },
-          { menuItemId: bunKebabStall.menuItems[0].id, quantity: 1 },
+          { menuItemId: khaosaStall.menuItems[0].id, quantity: 1 },
         ],
       }),
     },
@@ -156,7 +204,7 @@ test('End-to-end Customer, Vendor, Rider, and Protected Admin flows', async () =
   const newStallId = newStallRes.data.stall.id;
 
   // Pending stall must NOT appear publicly yet
-  const beforeApprove = await apiJson('/api/stalls?q=Gawalmandi');
+  const beforeApprove = await apiJson('/api/stalls?q=Gawalmandi+Tawa+Chicken');
   assert.equal(beforeApprove.data.stalls.length, 0);
 
   // First-run Admin Claim
@@ -338,4 +386,157 @@ test('End-to-end Customer, Vendor, Rider, and Protected Admin flows', async () =
   );
   assert.equal(commRes.status, 200);
   assert.equal(commRes.data.settings.defaultCommissionRate, 0.15);
+
+  // 9. Deleted images must never appear in stalls, menus, or galleryScenes
+  const publicFeed = await apiJson('/api/stalls');
+  const serializedFeed = JSON.stringify(publicFeed.data);
+  for (const removedFile of [
+    'images__3__c3669b5c.jpg',
+    'images__13__df45f6d7.jpg',
+    'images__15__b046e136.jpg',
+  ]) {
+    assert.equal(serializedFeed.includes(removedFile), false);
+  }
+  assert.ok(Array.isArray(publicFeed.data.galleryScenes));
+  assert.equal(publicFeed.data.galleryScenes.length, 0);
+
+  // 10. Non-admin users are blocked from Owner-Only Catalog & Upload routes
+  const blockedUpload = await apiJson(
+    '/api/admin/upload-image',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        dataUrl:
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      }),
+    },
+    vendorToken
+  );
+  assert.equal(blockedUpload.status, 403);
+
+  const blockedAdminMenu = await apiJson(
+    '/api/admin/menu',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        stallId: newStallId,
+        name: 'Unauthorized Dish',
+        pricePkr: 100,
+      }),
+    },
+    custToken
+  );
+  assert.equal(blockedAdminMenu.status, 403);
+
+  // 11. Owner/Admin can upload photo, create custom stall location, add/edit/delete dish & gallery scene
+  const uploadRes = await apiJson(
+    '/api/admin/upload-image',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        dataUrl:
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      }),
+    },
+    adminToken
+  );
+  assert.equal(uploadRes.status, 201);
+  assert.match(uploadRes.data.imageUrl, /^\/uploads\/[a-f0-9-]+\.png$/);
+
+  const uploadedPath = path.resolve(process.cwd(), 'public', uploadRes.data.imageUrl.slice(1));
+  try {
+    const customStallRes = await apiJson(
+      '/api/admin/stalls',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          name: 'Tariq Road Chaat Point',
+          city: 'Karachi',
+          area: 'Tariq Road',
+          address: 'Opposite Dupatta Gali, Tariq Road, Karachi',
+          category: 'Chaat & Snacks',
+          prepTimeMins: 15,
+          deliveryFeePkr: 90,
+          selfPickupEnabled: true,
+          coverImage: uploadRes.data.imageUrl,
+        }),
+      },
+      adminToken
+    );
+    assert.equal(customStallRes.status, 201);
+    const customStallId = customStallRes.data.stall.id;
+
+    const ownerDishRes = await apiJson(
+      '/api/admin/menu',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          stallId: customStallId,
+          name: 'Special Tariq Road Papri Chaat',
+          category: 'Chaat & Snacks',
+          pricePkr: 290,
+          spiceLevel: 'Spicy',
+          isAvailable: true,
+          imageUrl: uploadRes.data.imageUrl,
+          whereToFind: 'Tariq Road Main Gate Stall #2',
+        }),
+      },
+      adminToken
+    );
+    assert.equal(ownerDishRes.status, 201);
+    assert.equal(ownerDishRes.data.menuItem.whereToFind, 'Tariq Road Main Gate Stall #2');
+    const ownerDishId = ownerDishRes.data.menuItem.id;
+
+    const patchDishRes = await apiJson(
+      `/api/admin/menu/${ownerDishId}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({
+          pricePkr: 320,
+          whereToFind: 'Near Rabi Centre Corner, Tariq Road',
+          imageUrl: '',
+        }),
+      },
+      adminToken
+    );
+    assert.equal(patchDishRes.status, 200);
+    assert.equal(patchDishRes.data.menuItem.pricePkr, 320);
+    assert.equal(patchDishRes.data.menuItem.whereToFind, 'Near Rabi Centre Corner, Tariq Road');
+    assert.equal(patchDishRes.data.menuItem.imageUrl, '');
+
+    const addSceneRes = await apiJson(
+      '/api/admin/gallery',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          imageUrl: uploadRes.data.imageUrl,
+          title: 'Tariq Road Live Chaat',
+          locationText: 'Tariq Road, Karachi',
+          stallId: customStallId,
+        }),
+      },
+      adminToken
+    );
+    assert.equal(addSceneRes.status, 201);
+    assert.equal(addSceneRes.data.scene.city, 'Karachi');
+    assert.equal(addSceneRes.data.scene.area, 'Tariq Road');
+
+    const delSceneRes = await apiJson(
+      `/api/admin/gallery/${addSceneRes.data.scene.id}`,
+      { method: 'DELETE' },
+      adminToken
+    );
+    assert.equal(delSceneRes.status, 200);
+
+    const delDishRes = await apiJson(
+      `/api/admin/menu/${ownerDishId}`,
+      { method: 'DELETE' },
+      adminToken
+    );
+    assert.equal(delDishRes.status, 200);
+  } finally {
+    if (fs.existsSync(uploadedPath)) {
+      fs.unlinkSync(uploadedPath);
+    }
+  }
 });
